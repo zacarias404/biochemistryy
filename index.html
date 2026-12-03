@@ -401,7 +401,7 @@ submit=function(){
  var q=queue[position],ok=selected===q.answer,previous=store.answers[q.id];
  graded=true;
  var record={ok:ok,choice:selected,conf:"unsure",attempts:(previous&&previous.attempts||0)+1,updatedAt:new Date().toISOString()};
- store.answers[q.id]=record;store.history[q.id]=store.history[q.id]||[];
+ store.answers[q.id]=record;store.shaky=store.shaky.filter(function(id){return id!==q.id;});store.shaky.push(q.id);store.history[q.id]=store.history[q.id]||[];
  store.history[q.id].push({ok:ok,choice:selected,conf:"unsure",at:record.updatedAt});
  if(store.history[q.id].length>20)store.history[q.id]=store.history[q.id].slice(-20);
  if(ok)store.wrong=store.wrong.filter(function(id){return id!==q.id;});
@@ -416,7 +416,7 @@ submit=function(){
  var row=document.createElement("div");row.className="confrow";
  [["sure","我确定掌握"],["unsure","懂一些，但不稳 / 靠猜"],["unknown","这个知识点我不会"],["careless","概念会，刚才是粗心"]].forEach(function(item){
   var b=document.createElement("button");b.className="conf"+(item[0]==="unsure"?" active":"");b.dataset.conf=item[0];b.textContent=item[1];
-  b.onclick=function(){store.answers[q.id].conf=item[0];save();row.querySelectorAll("[data-conf]").forEach(function(x){x.classList.toggle("active",x.dataset.conf===item[0]);});};
+  b.onclick=function(){store.answers[q.id].conf=item[0];store.shaky=store.shaky.filter(function(id){return id!==q.id;});if(!(store.answers[q.id].ok&&(item[0]==="sure"||item[0]==="careless")))store.shaky.push(q.id);save();row.querySelectorAll("[data-conf]").forEach(function(x){x.classList.toggle("active",x.dataset.conf===item[0]);});};
   row.appendChild(b);
  });
  box.append(label,row);fb.append(heading,explanation,box);
