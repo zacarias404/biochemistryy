@@ -72,8 +72,12 @@ body{background:linear-gradient(180deg,#edf4ef 0,#f5f7f4 260px,var(--bg) 100%);f
 </section>
 
 <section id="home">
+<div id="resumePanel" class="panel report-card hidden">
+ <div class="row"><div><h2>继续上次练习</h2><p class="sub" id="resumeSummary">上次练习的题目和当前位置已保存。</p></div><span class="pill">已保存</span></div>
+ <div class="actions"><button class="btn primary" id="resumeBtn">继续练习</button><button class="btn" id="discardSessionBtn">结束这一轮（保留答题记录）</button></div>
+</div>
 <div class="panel">
-<div class="row"><div><h2>先做全面诊断</h2><p class="sub">推荐分大类完成，不必一次做完282题。退出后会自动保存进度。</p></div><span class="pill">六大类 · 49个知识单元</span></div>
+<div class="row"><div><h2>先做全面诊断</h2><p class="sub">推荐分大类完成。练习进度会保存到当前手机浏览器，关闭网页后可以接着做。</p></div><span class="pill">六大类 · 49个知识单元</span></div>
 <div class="actions">
 <button class="btn primary" id="allTest">开始全部诊断</button>
 <button class="btn soft" id="wrongTest">复习错题</button>
@@ -119,7 +123,7 @@ body{background:linear-gradient(180deg,#edf4ef 0,#f5f7f4 260px,var(--bg) 100%);f
 <div class="options" id="options"></div>
 <div id="feedback" class="hidden"></div>
 <div class="row answer-actions" style="margin-top:15px">
-<button class="btn" id="exitQuiz">退出并保存</button>
+<button class="btn" id="exitQuiz">保存进度，返回首页</button>
 <div class="actions"><button class="btn primary" id="submitAnswer">提交答案</button><button class="btn primary hidden" id="nextQuestion">下一题</button></div>
 </div>
 </section>
@@ -462,4 +466,188 @@ renderHome();
 
 </script>
 
+<script>
+
+/* V4: persist the active quiz queue and exact cursor so a closed tab can resume. */
+const baseStartV4=start;
+const baseRenderQuestionV4=renderQuestion;
+const baseSubmitV4=submit;
+const baseNextV4=next;
+const baseFinishV4=finish;
+const baseRenderHomeV4=renderHome;
+
+function persistSessionV4(){
+ if(!queue||!queue.length||position<0||position>=queue.length){save();return;}
+ const currentQ=queue[position];
+ store.session={
+  version:1,
+  ids:queue.map(function(q){return q.id;}),
+  position:position,
+  mode:mode,
+  category:currentCategory,
+  selected:selected,
+  graded:graded,
+  roundWrong:roundWrong.slice(),
+  currentQuestionId:currentQ.id,
+  savedAt:new Date().toISOString()
+ };
+ save();
+}
+function clearSessionV4(){
+ store.session=null;
+ save();
+ updateResumePanelV4();
+}
+function updateResumePanelV4(){
+ const panel=$("resumePanel");
+ if(!panel)return;
+ const session=store.session;
+ if(!session||!Array.isArray(session.ids)||!session.ids.length){
+  panel.classList.add("hidden");
+  return;
+ }
+ const valid=session.ids.filter(function(id){return BANK.some(function(q){return q.id===id;});});
+ if(!valid.length){panel.classList.add("hidden");return;}
+ const pos=Math.max(0,Math.min(Number(session.position)||0,valid.length-1));
+ const q=BANK.find(function(x){return x.id===valid[pos];});
+ const completed=session.ids.slice(0,pos).length;
+ $("resumeSummary").textContent=(session.mode||"上次练习")+" · 已进行到第"+(pos+1)+"/"+valid.length+"题"+(q?" · 当前知识点："+q.topic:"")+"。重新打开后会回到这一题。";
+ panel.classList.remove("hidden");
+}
+function resumeSessionV4(){
+ const session=store.session;
+ if(!session||!Array.isArray(session.ids)){alert("没有找到可继续的练习记录。");return;}
+ queue=session.ids.map(function(id){return BANK.find(function(q){return q.id===id;});}).filter(Boolean);
+ if(!queue.length){clearSessionV4();alert("这轮练习对应的题目已不存在，请重新选择练习范围。");return;}
+ position=Math.max(0,Math.min(Number(session.position)||0,queue.length-1));
+ mode=session.mode||"继续上次练习";
+ currentCategory=session.category===undefined?null:session.category;
+ roundWrong=Array.isArray(session.roundWrong)?session.roundWrong.slice():[];
+ selected=Number.isInteger(session.selected)?session.selected:-1;
+ graded=!!session.graded;
+ show("quiz");
+ renderQuestion();
+}
+start=function(arr,label){
+ if(!arr||!arr.length){alert("这个范围暂时没有可练题目。");return;}
+ if(store.session&&Array.isArray(store.session.ids)&&store.session.ids.length){
+  const proceed=confirm("你还有一轮未完成的练习。开始新练习会替换这轮的继续位置，但已答记录会保留。要开始新练习吗？");
+  if(!proceed)return;
+ }
+ queue=arr.slice();
+ position=0;
+ mode=label||"练习";
+ roundWrong=[];
+ selected=-1;
+ graded=false;
+ persistSessionV4();
+ show("quiz");
+ renderQuestion();
+};
+renderQuestion=function(){
+ baseRenderQuestionV4();
+ if(!queue||!queue.length||!queue[position])return;
+ const q=queue[position],session=store.session;
+ const same=session&&session.currentQuestionId===q.id;
+ selected=same&&Number.isInteger(session.selected)?session.selected:-1;
+ graded=!!(same&&session.graded);
+ const opts=Array.from($("options").children);
+ opts.forEach(function(el,j){
+  el.onclick=function(){
+   if(graded)return;
+   selected=j;
+   opts.forEach(function(x,k){x.classList.toggle("selected",k===j);});
+   persistSessionV4();
+  };
+  if(selected===j)el.classList.add("selected");
+ });
+ if(graded&&store.answers[q.id]){
+  const record=store.answers[q.id];
+  opts.forEach(function(el,j){
+   el.disabled=true;
+   if(j===q.answer)el.classList.add("right");
+   else if(j===record.choice)el.classList.add("wrong");
+  });
+  const fb=$("feedback");fb.className="feedback "+(record.ok?"good":"bad");fb.innerHTML="";
+  const heading=document.createElement("h3");heading.textContent=(record.ok?"回答正确":"回答错误")+" · 正确答案："+String.fromCharCode(65+q.answer);
+  const explanation=document.createElement("p");explanation.textContent=q.why;
+  const box=document.createElement("div");box.className="confidence";
+  const label=document.createElement("div");label.className="confidence-title";label.textContent="自评真实掌握程度（用于区分会做、蒙对和粗心）";
+  const row=document.createElement("div");row.className="confrow";
+  [["sure","我确定掌握"],["unsure","懂一些，但不稳 / 靠猜"],["unknown","这个知识点我不会"],["careless","概念会，刚才是粗心"]].forEach(function(item){
+   const b=document.createElement("button");b.className="conf"+((record.conf||"unsure")===item[0]?" active":"");b.dataset.conf=item[0];b.textContent=item[1];
+   b.onclick=function(){
+    store.answers[q.id].conf=item[0];
+    store.shaky=store.shaky.filter(function(id){return id!==q.id;});
+    if(!(store.answers[q.id].ok&&(item[0]==="sure"||item[0]==="careless")))store.shaky.push(q.id);
+    save();
+    row.querySelectorAll("[data-conf]").forEach(function(x){x.classList.toggle("active",x.dataset.conf===item[0]);});
+   };
+   row.appendChild(b);
+  });
+  box.append(label,row);fb.append(heading,explanation,box);
+  $("submitAnswer").classList.add("hidden");
+  $("nextQuestion").classList.remove("hidden");
+ }else{
+  $("feedback").className="hidden";
+  $("submitAnswer").classList.remove("hidden");
+  $("nextQuestion").classList.add("hidden");
+ }
+ persistSessionV4();
+};
+submit=function(){
+ baseSubmitV4();
+ if(graded)persistSessionV4();
+};
+next=function(){
+ if(!queue||!queue.length)return;
+ if(position<queue.length-1){
+  position++;
+  selected=-1;
+  graded=false;
+  persistSessionV4();
+  renderQuestion();
+ }else{
+  finish();
+ }
+};
+finish=function(){
+ store.session=null;
+ save();
+ baseFinishV4();
+ updateResumePanelV4();
+};
+renderHome=function(){
+ baseRenderHomeV4();
+ updateResumePanelV4();
+};
+$("resumeBtn").onclick=resumeSessionV4;
+$("discardSessionBtn").onclick=function(){
+ if(confirm("结束这轮未完成练习？已经答过的题目和诊断记录都会保留。")){
+  clearSessionV4();
+  renderHome();
+ }
+};
+$("exitQuiz").onclick=function(){
+ persistSessionV4();
+ show("home");
+ renderHome();
+};
+$("resetProgress").onclick=function(){
+ if(confirm("确定清空全部答题记录和未完成练习进度？此操作不能撤销。")){
+  store={answers:{},wrong:[],shaky:[],history:{},session:null};
+  save();
+  renderHome();
+ }
+};
+document.addEventListener("visibilitychange",function(){
+ if(document.visibilityState==="hidden"&&store.session)persistSessionV4();
+});
+window.addEventListener("pagehide",function(){
+ if(store.session)persistSessionV4();
+});
+updateResumePanelV4();
+renderHome();
+
+</script>
 </body></html>
